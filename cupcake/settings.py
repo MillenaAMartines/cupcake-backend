@@ -59,20 +59,59 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'cupcake.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': os.getenv('DB_NAME', 'cupcake_db'),
-        'USER': os.getenv('DB_USER', 'cupcake_user'),
-        'PASSWORD': os.getenv('DB_PASSWORD', 'cupcake_password'),
-        'HOST': os.getenv('DB_HOST', 'localhost'),
-        'PORT': os.getenv('DB_PORT', '3306'),
-        'OPTIONS': {
-            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
-            'charset': 'utf8mb4',
-        },
+# Usar SQLite em memória para testes (mais rápido e não requer configuração)
+# Para produção, usar MySQL
+import sys
+
+# Detectar se estamos rodando testes
+def is_testing():
+    """Detecta se estamos em modo de teste"""
+    # Verifica variável de ambiente (definida pelo conftest.py)
+    if os.getenv('USE_TEST_DB') == 'True':
+        return True
+    # Verifica se pytest está sendo executado
+    if 'pytest' in sys.modules:
+        return True
+    # Verifica argumentos de linha de comando
+    test_args = ['test', 'pytest', 'py.test']
+    if any(arg in ' '.join(sys.argv) for arg in test_args):
+        return True
+    # Verifica se o processo atual é pytest
+    try:
+        import __main__
+        if hasattr(__main__, '__file__'):
+            main_file = __main__.__file__
+            if 'pytest' in main_file or 'py.test' in main_file:
+                return True
+    except:
+        pass
+    # Verifica variável de ambiente do pytest
+    if os.getenv('PYTEST_CURRENT_TEST'):
+        return True
+    return False
+
+if is_testing():
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': ':memory:',
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.getenv('DB_NAME', 'cupcake_db'),
+            'USER': os.getenv('DB_USER', 'cupcake_user'),
+            'PASSWORD': os.getenv('DB_PASSWORD', 'cupcake_password'),
+            'HOST': os.getenv('DB_HOST', 'localhost'),
+            'PORT': os.getenv('DB_PORT', '3306'),
+            'OPTIONS': {
+                'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
+                'charset': 'utf8mb4',
+            },
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {

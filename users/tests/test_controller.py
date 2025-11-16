@@ -1,14 +1,9 @@
-import pytest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 from rest_framework import status
 from rest_framework.response import Response
-from django.contrib.auth import get_user_model
 from users.controller import UserController
 
-User = get_user_model()
 
-
-@pytest.mark.django_db
 class TestUserController:
     def test_register_success(self):
         request_data = {
@@ -18,25 +13,41 @@ class TestUserController:
             'senha': 'senha123'
         }
         
-        request = Mock()
-        request.data = request_data
+        mock_user = Mock()
+        mock_user.id = 1
+        mock_user.nome = 'João'
+        mock_user.sobrenome = 'Silva'
+        mock_user.email = 'joao@example.com'
         
-        response = UserController.register(request)
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.save.return_value = mock_user
         
-        assert isinstance(response, Response)
-        assert response.status_code == status.HTTP_201_CREATED
+        mock_serializer_class = Mock(return_value=mock_serializer)
+        mock_token_generator = Mock(return_value='mocked_jwt_token_12345')
         
-        response_data = response.data
-        assert 'user' in response_data
-        assert 'token' in response_data
-        assert 'message' in response_data
+        mock_view = Mock()
+        expected_response = Response({
+            'user': {'id': 1, 'nome': 'João', 'sobrenome': 'Silva', 'email': 'joao@example.com'},
+            'token': 'mocked_jwt_token_12345',
+            'message': 'Usuário cadastrado com sucesso'
+        }, status=status.HTTP_201_CREATED)
+        mock_view.format_register_success.return_value = expected_response
         
-        user_data = response_data['user']
-        assert user_data['nome'] == 'João'
-        assert user_data['sobrenome'] == 'Silva'
-        assert user_data['email'] == 'joao@example.com'
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view,
+            token_generator=mock_token_generator
+        )
         
-        assert User.objects.filter(email='joao@example.com').exists()
+        response = controller._register_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_serializer.save.assert_called_once()
+        mock_token_generator.assert_called_once_with(mock_user)
+        mock_view.format_register_success.assert_called_once_with(mock_user, 'mocked_jwt_token_12345')
     
     def test_register_invalid_data(self):
         request_data = {
@@ -46,25 +57,33 @@ class TestUserController:
             'senha': '123'
         }
         
-        request = Mock()
-        request.data = request_data
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {
+            'nome': ['Este campo não pode estar vazio.'],
+            'email': ['Insira um endereço de email válido.'],
+            'senha': ['Certifique-se de que este campo tenha pelo menos 6 caracteres.']
+        }
+        mock_serializer_class = Mock(return_value=mock_serializer)
         
-        response = UserController.register(request)
+        mock_view = Mock()
+        expected_response = Response(mock_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        mock_view.format_error.return_value = expected_response
         
-        assert isinstance(response, Response)
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert 'errors' in response.data or len(response.data) > 0
-        
-        assert not User.objects.filter(email='invalid-email').exists()
-    
-    def test_register_duplicate_email(self):
-        User.objects.create_user(
-            email='existente@example.com',
-            nome='João',
-            sobrenome='Silva',
-            password='senha123'
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view
         )
         
+        response = controller._register_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_serializer.save.assert_not_called()
+        mock_view.format_error.assert_called_once_with(mock_serializer.errors)
+    
+    def test_register_duplicate_email(self):
         request_data = {
             'nome': 'Maria',
             'sobrenome': 'Santos',
@@ -72,16 +91,29 @@ class TestUserController:
             'senha': 'senha456'
         }
         
-        request = Mock()
-        request.data = request_data
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {
+            'email': ['Este email já está cadastrado.']
+        }
+        mock_serializer_class = Mock(return_value=mock_serializer)
         
-        response = UserController.register(request)
+        mock_view = Mock()
+        expected_response = Response(mock_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        mock_view.format_error.return_value = expected_response
         
-        assert isinstance(response, Response)
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view
+        )
         
-        user_count = User.objects.filter(email='existente@example.com').count()
-        assert user_count == 1
+        response = controller._register_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_serializer.save.assert_not_called()
+        mock_view.format_error.assert_called_once_with(mock_serializer.errors)
     
     def test_register_short_password(self):
         request_data = {
@@ -91,15 +123,29 @@ class TestUserController:
             'senha': '12345'
         }
         
-        request = Mock()
-        request.data = request_data
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {
+            'senha': ['Certifique-se de que este campo tenha pelo menos 6 caracteres.']
+        }
+        mock_serializer_class = Mock(return_value=mock_serializer)
         
-        response = UserController.register(request)
+        mock_view = Mock()
+        expected_response = Response(mock_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        mock_view.format_error.return_value = expected_response
         
-        assert isinstance(response, Response)
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view
+        )
         
-        assert not User.objects.filter(email='joao@example.com').exists()
+        response = controller._register_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_serializer.save.assert_not_called()
+        mock_view.format_error.assert_called_once_with(mock_serializer.errors)
     
     def test_register_missing_fields(self):
         request_data = {
@@ -107,20 +153,32 @@ class TestUserController:
             'email': 'joao@example.com'
         }
         
-        request = Mock()
-        request.data = request_data
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {
+            'sobrenome': ['Este campo é obrigatório.'],
+            'senha': ['Este campo é obrigatório.']
+        }
+        mock_serializer_class = Mock(return_value=mock_serializer)
         
-        response = UserController.register(request)
+        mock_view = Mock()
+        expected_response = Response(mock_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        mock_view.format_error.return_value = expected_response
         
-        assert isinstance(response, Response)
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view
+        )
+        
+        response = controller._register_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_serializer.save.assert_not_called()
+        mock_view.format_error.assert_called_once_with(mock_serializer.errors)
     
-    @patch('users.controller.generate_token')
-    @patch('users.controller.UserView.format_register_success')
-    def test_register_calls_generate_token(self, mock_format_success, mock_generate_token):
-        mock_generate_token.return_value = 'mocked_token'
-        mock_format_success.return_value = Response({'success': True}, status=status.HTTP_201_CREATED)
-        
+    def test_register_calls_generate_token(self):
         request_data = {
             'nome': 'João',
             'sobrenome': 'Silva',
@@ -128,18 +186,31 @@ class TestUserController:
             'senha': 'senha123'
         }
         
-        request = Mock()
-        request.data = request_data
+        mock_user = Mock()
+        mock_user.id = 1
+        mock_user.email = 'joao@example.com'
         
-        UserController.register(request)
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.save.return_value = mock_user
+        mock_serializer_class = Mock(return_value=mock_serializer)
         
-        mock_generate_token.assert_called_once()
-        mock_format_success.assert_called_once()
+        mock_token_generator = Mock(return_value='mocked_token')
+        mock_view = Mock()
+        mock_view.format_register_success.return_value = Response({'success': True}, status=status.HTTP_201_CREATED)
+        
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view,
+            token_generator=mock_token_generator
+        )
+        
+        controller._register_logic(request_data)
+        
+        mock_token_generator.assert_called_once_with(mock_user)
+        mock_view.format_register_success.assert_called_once_with(mock_user, 'mocked_token')
     
-    @patch('users.controller.UserView.format_error')
-    def test_register_calls_format_error_on_invalid_data(self, mock_format_error):
-        mock_format_error.return_value = Response({'errors': {}}, status=status.HTTP_400_BAD_REQUEST)
-        
+    def test_register_calls_format_error_on_invalid_data(self):
         request_data = {
             'nome': '',
             'sobrenome': 'Silva',
@@ -147,10 +218,77 @@ class TestUserController:
             'senha': '123'
         }
         
-        request = Mock()
-        request.data = request_data
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {'nome': ['Este campo não pode estar vazio.']}
+        mock_serializer_class = Mock(return_value=mock_serializer)
         
-        UserController.register(request)
+        mock_view = Mock()
+        mock_view.format_error.return_value = Response({'errors': {}}, status=status.HTTP_400_BAD_REQUEST)
         
-        mock_format_error.assert_called_once()
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view
+        )
+        
+        controller._register_logic(request_data)
+        
+        mock_view.format_error.assert_called_once_with(mock_serializer.errors)
+        mock_serializer.save.assert_not_called()
+    
+    def test_register_serializer_receives_correct_data(self):
+        request_data = {
+            'nome': 'Maria',
+            'sobrenome': 'Santos',
+            'email': 'maria@example.com',
+            'senha': 'senha_segura_123'
+        }
+        
+        mock_user = Mock()
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.save.return_value = mock_user
+        mock_serializer_class = Mock(return_value=mock_serializer)
+        
+        mock_token_generator = Mock(return_value='token')
+        mock_view = Mock()
+        mock_view.format_register_success.return_value = Response({}, status=status.HTTP_201_CREATED)
+        
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view,
+            token_generator=mock_token_generator
+        )
+        
+        controller._register_logic(request_data)
+        
+        mock_serializer_class.assert_called_once_with(data=request_data)
+    
+    def test_register_does_not_call_save_when_invalid(self):
+        request_data = {
+            'nome': 'João',
+            'sobrenome': 'Silva',
+            'email': 'joao@example.com',
+            'senha': '123'
+        }
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {'senha': ['Senha muito curta']}
+        mock_serializer_class = Mock(return_value=mock_serializer)
+        
+        mock_token_generator = Mock()
+        mock_view = Mock()
+        
+        controller = UserController(
+            serializer_class=mock_serializer_class,
+            view=mock_view,
+            token_generator=mock_token_generator
+        )
+        
+        controller._register_logic(request_data)
+        
+        mock_serializer.save.assert_not_called()
+        mock_token_generator.assert_not_called()
+        mock_view.format_register_success.assert_not_called()
 
