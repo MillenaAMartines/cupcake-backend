@@ -9,7 +9,7 @@ User = get_user_model()
 class TestUserManager:
     def test_create_user_success(self):
         user = User.objects.create_user(
-            email='teste@e xample.com',
+            email='teste@example.com',
             nome='João',
             sobrenome='Silva',
             password='senha123'
