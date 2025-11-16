@@ -36,6 +36,11 @@ class UserResponseSerializer(serializers.ModelSerializer):
         fields = ('id', 'nome', 'sobrenome', 'email')
 
 
+class UserLoginSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    senha = serializers.CharField(write_only=True)
+
+
 def generate_token(user):
     payload = {
         'user_id': user.id,

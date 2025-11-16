@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from rest_framework import status
 from rest_framework.response import Response
 from users.controller import UserController
@@ -291,4 +291,260 @@ class TestUserController:
         mock_serializer.save.assert_not_called()
         mock_token_generator.assert_not_called()
         mock_view.format_register_success.assert_not_called()
+    
+    @patch('users.controller.UserLoginSerializer')
+    @patch('users.controller.User')
+    def test_login_success(self, mock_user_model, mock_serializer_class):
+        request_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha123'
+        }
+        
+        mock_user = Mock()
+        mock_user.id = 1
+        mock_user.nome = 'João'
+        mock_user.sobrenome = 'Silva'
+        mock_user.email = 'joao@example.com'
+        mock_user.check_password.return_value = True
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.validated_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha123'
+        }
+        mock_serializer_class.return_value = mock_serializer
+        
+        mock_user_model.objects.get.return_value = mock_user
+        
+        mock_token_generator = Mock(return_value='mocked_jwt_token_12345')
+        
+        mock_view = Mock()
+        expected_response = Response({
+            'user': {'id': 1, 'nome': 'João', 'sobrenome': 'Silva', 'email': 'joao@example.com'},
+            'token': 'mocked_jwt_token_12345',
+            'message': 'Login realizado com sucesso'
+        }, status=200)
+        mock_view.format_login_success.return_value = expected_response
+        
+        controller = UserController(
+            view=mock_view,
+            token_generator=mock_token_generator
+        )
+        
+        response = controller._login_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_user_model.objects.get.assert_called_once_with(email='joao@example.com')
+        mock_user.check_password.assert_called_once_with('senha123')
+        mock_token_generator.assert_called_once_with(mock_user)
+        mock_view.format_login_success.assert_called_once_with(mock_user, 'mocked_jwt_token_12345')
+    
+    @patch('users.controller.UserLoginSerializer')
+    def test_login_invalid_email(self, mock_serializer_class):
+        request_data = {
+            'email': 'invalid-email',
+            'senha': 'senha123'
+        }
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {
+            'email': ['Insira um endereço de email válido.']
+        }
+        mock_serializer_class.return_value = mock_serializer
+        
+        mock_view = Mock()
+        expected_response = Response(mock_serializer.errors, status=400)
+        mock_view.format_error.return_value = expected_response
+        
+        controller = UserController(view=mock_view)
+        
+        response = controller._login_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_view.format_error.assert_called_once_with(mock_serializer.errors)
+    
+    @patch('users.controller.UserLoginSerializer')
+    def test_login_missing_fields(self, mock_serializer_class):
+        request_data = {
+            'email': 'joao@example.com'
+        }
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = False
+        mock_serializer.errors = {
+            'senha': ['Este campo é obrigatório.']
+        }
+        mock_serializer_class.return_value = mock_serializer
+        
+        mock_view = Mock()
+        expected_response = Response(mock_serializer.errors, status=400)
+        mock_view.format_error.return_value = expected_response
+        
+        controller = UserController(view=mock_view)
+        
+        response = controller._login_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_view.format_error.assert_called_once_with(mock_serializer.errors)
+    
+    @patch('users.controller.UserLoginSerializer')
+    @patch('users.controller.User')
+    def test_login_user_not_found(self, mock_user_model, mock_serializer_class):
+        request_data = {
+            'email': 'naoexiste@example.com',
+            'senha': 'senha123'
+        }
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.validated_data = {
+            'email': 'naoexiste@example.com',
+            'senha': 'senha123'
+        }
+        mock_serializer_class.return_value = mock_serializer
+        
+        # Criar uma exceção DoesNotExist
+        class DoesNotExist(Exception):
+            pass
+        
+        mock_user_model.DoesNotExist = DoesNotExist
+        mock_user_model.objects.get.side_effect = DoesNotExist()
+        
+        mock_view = Mock()
+        expected_response = Response(
+            {'message': 'Credenciais inválidas'}, 
+            status=401
+        )
+        mock_view.format_login_error.return_value = expected_response
+        
+        controller = UserController(view=mock_view)
+        
+        response = controller._login_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_user_model.objects.get.assert_called_once_with(email='naoexiste@example.com')
+        mock_view.format_login_error.assert_called_once()
+    
+    @patch('users.controller.UserLoginSerializer')
+    @patch('users.controller.User')
+    def test_login_wrong_password(self, mock_user_model, mock_serializer_class):
+        request_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha_errada'
+        }
+        
+        mock_user = Mock()
+        mock_user.id = 1
+        mock_user.email = 'joao@example.com'
+        mock_user.check_password.return_value = False
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.validated_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha_errada'
+        }
+        mock_serializer_class.return_value = mock_serializer
+        
+        mock_user_model.objects.get.return_value = mock_user
+        
+        mock_view = Mock()
+        expected_response = Response(
+            {'message': 'Credenciais inválidas'}, 
+            status=401
+        )
+        mock_view.format_login_error.return_value = expected_response
+        
+        controller = UserController(view=mock_view)
+        
+        response = controller._login_logic(request_data)
+        
+        assert response == expected_response
+        mock_serializer_class.assert_called_once_with(data=request_data)
+        mock_serializer.is_valid.assert_called_once()
+        mock_user_model.objects.get.assert_called_once_with(email='joao@example.com')
+        mock_user.check_password.assert_called_once_with('senha_errada')
+        mock_view.format_login_error.assert_called_once()
+    
+    @patch('users.controller.UserLoginSerializer')
+    @patch('users.controller.User')
+    def test_login_calls_generate_token_on_success(self, mock_user_model, mock_serializer_class):
+        request_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha123'
+        }
+        
+        mock_user = Mock()
+        mock_user.id = 1
+        mock_user.email = 'joao@example.com'
+        mock_user.check_password.return_value = True
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.validated_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha123'
+        }
+        mock_serializer_class.return_value = mock_serializer
+        
+        mock_user_model.objects.get.return_value = mock_user
+        
+        mock_token_generator = Mock(return_value='mocked_token')
+        mock_view = Mock()
+        mock_view.format_login_success.return_value = Response({'success': True}, status=200)
+        
+        controller = UserController(
+            view=mock_view,
+            token_generator=mock_token_generator
+        )
+        
+        controller._login_logic(request_data)
+        
+        mock_token_generator.assert_called_once_with(mock_user)
+        mock_view.format_login_success.assert_called_once_with(mock_user, 'mocked_token')
+    
+    @patch('users.controller.UserLoginSerializer')
+    @patch('users.controller.User')
+    def test_login_does_not_call_token_generator_on_error(self, mock_user_model, mock_serializer_class):
+        request_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha_errada'
+        }
+        
+        mock_user = Mock()
+        mock_user.check_password.return_value = False
+        
+        mock_serializer = Mock()
+        mock_serializer.is_valid.return_value = True
+        mock_serializer.validated_data = {
+            'email': 'joao@example.com',
+            'senha': 'senha_errada'
+        }
+        mock_serializer_class.return_value = mock_serializer
+        
+        mock_user_model.objects.get.return_value = mock_user
+        
+        mock_token_generator = Mock()
+        mock_view = Mock()
+        mock_view.format_login_error.return_value = Response({'message': 'Credenciais inválidas'}, status=401)
+        
+        controller = UserController(
+            view=mock_view,
+            token_generator=mock_token_generator
+        )
+        
+        controller._login_logic(request_data)
+        
+        mock_token_generator.assert_not_called()
+        mock_view.format_login_success.assert_not_called()
 
