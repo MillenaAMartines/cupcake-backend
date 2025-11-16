@@ -120,4 +120,57 @@ class TestProductView:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert response.data == errors
         assert len(response.data) == 2
+    
+    def test_format_details_success(self):
+        product = Product.objects.create(
+            nome='Cupcake de Chocolate',
+            preco=5.50,
+            imagem='https://example.com/cupcake.jpg'
+        )
+        
+        response = ProductView.format_details_success(product)
+        
+        assert isinstance(response, Response)
+        assert response.status_code == status.HTTP_200_OK
+        
+        response_data = response.data
+        assert 'product' in response_data
+        
+        product_data = response_data['product']
+        assert product_data['id'] == product.id
+        assert product_data['nome'] == 'Cupcake de Chocolate'
+        assert str(product_data['preco']) == '5.50'
+        assert product_data['imagem'] == 'https://example.com/cupcake.jpg'
+    
+    def test_format_details_success_product_data_structure(self):
+        product = Product.objects.create(
+            nome='Cupcake de Morango',
+            preco=6.00,
+            imagem='https://example.com/cupcake2.jpg'
+        )
+        
+        response = ProductView.format_details_success(product)
+        
+        product_data = response.data['product']
+        expected_fields = ['id', 'nome', 'preco', 'imagem']
+        for field in expected_fields:
+            assert field in product_data
+    
+    def test_format_not_found(self):
+        response = ProductView.format_not_found()
+        
+        assert isinstance(response, Response)
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        
+        response_data = response.data
+        assert 'message' in response_data
+        assert response_data['message'] == 'Produto não encontrado'
+    
+    def test_format_not_found_structure(self):
+        response = ProductView.format_not_found()
+        
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert isinstance(response.data, dict)
+        assert 'message' in response.data
+        assert response.data['message'] == 'Produto não encontrado'
 

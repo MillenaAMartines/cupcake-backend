@@ -119,4 +119,103 @@ class TestProductController:
                 assert response.status_code == status.HTTP_200_OK
                 mock_product_model.objects.all.assert_called_once()
                 mock_view.format_list_success.assert_called_once_with(mock_products)
+    
+    def test_details_logic_success(self):
+        mock_product = Mock()
+        mock_product.id = 1
+        mock_product.nome = 'Cupcake de Chocolate'
+        mock_product.preco = 5.50
+        mock_product.imagem = 'https://example.com/cupcake1.jpg'
+        
+        mock_view = Mock()
+        expected_response = Response({
+            'product': {
+                'id': 1,
+                'nome': 'Cupcake de Chocolate',
+                'preco': '5.50',
+                'imagem': 'https://example.com/cupcake1.jpg'
+            }
+        }, status=status.HTTP_200_OK)
+        mock_view.format_details_success.return_value = expected_response
+        
+        with patch('products.controller.Product') as mock_product_model:
+            mock_product_model.objects.get.return_value = mock_product
+            mock_product_model.DoesNotExist = Exception
+            
+            controller = ProductController(view=mock_view)
+            response = controller._details_logic(1)
+            
+            assert response == expected_response
+            mock_product_model.objects.get.assert_called_once_with(id=1)
+            mock_view.format_details_success.assert_called_once_with(mock_product)
+    
+    def test_details_logic_not_found(self):
+        mock_view = Mock()
+        expected_response = Response(
+            {'message': 'Produto não encontrado'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+        mock_view.format_not_found.return_value = expected_response
+        
+        with patch('products.controller.Product') as mock_product_model:
+            # Criar uma exceção DoesNotExist
+            class DoesNotExist(Exception):
+                pass
+            
+            mock_product_model.DoesNotExist = DoesNotExist
+            mock_product_model.objects.get.side_effect = DoesNotExist()
+            
+            controller = ProductController(view=mock_view)
+            response = controller._details_logic(999)
+            
+            assert response == expected_response
+            mock_product_model.objects.get.assert_called_once_with(id=999)
+            mock_view.format_not_found.assert_called_once()
+            mock_view.format_details_success.assert_not_called()
+    
+    def test_details_logic_calls_view_format_details_success(self):
+        mock_product = Mock()
+        mock_product.id = 1
+        mock_product.nome = 'Cupcake'
+        mock_product.preco = 5.50
+        mock_product.imagem = 'https://example.com/cupcake.jpg'
+        
+        mock_view = Mock()
+        mock_view.format_details_success.return_value = Response({'product': {}}, status=status.HTTP_200_OK)
+        
+        with patch('products.controller.Product') as mock_product_model:
+            mock_product_model.objects.get.return_value = mock_product
+            mock_product_model.DoesNotExist = Exception
+            
+            controller = ProductController(view=mock_view)
+            controller._details_logic(1)
+            
+            mock_view.format_details_success.assert_called_once_with(mock_product)
+    
+    def test_details_static_method(self):
+        factory = APIRequestFactory()
+        request = factory.get('/products/1/details')
+        
+        mock_product = Mock()
+        mock_product.id = 1
+        mock_product.nome = 'Cupcake de Chocolate'
+        mock_product.preco = 5.50
+        mock_product.imagem = 'https://example.com/cupcake.jpg'
+        
+        with patch('products.controller.Product') as mock_product_model:
+            mock_product_model.objects.get.return_value = mock_product
+            mock_product_model.DoesNotExist = Exception
+            
+            mock_view = Mock()
+            expected_response = Response({'product': {}}, status=status.HTTP_200_OK)
+            mock_view.format_details_success.return_value = expected_response
+            
+            with patch('products.controller.ProductView', return_value=mock_view):
+                from products.controller import details
+                response = details(request, 1)
+                
+                assert isinstance(response, Response)
+                assert response.status_code == status.HTTP_200_OK
+                mock_product_model.objects.get.assert_called_once_with(id=1)
+                mock_view.format_details_success.assert_called_once_with(mock_product)
 
