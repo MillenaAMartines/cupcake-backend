@@ -4,6 +4,7 @@ from .models import Order, OrderItem
 from .serializers import OrderCreateSerializer
 from .view import OrderView
 from products.models import Product
+from users.auth import jwt_required
 
 
 class OrderController:
@@ -64,6 +65,7 @@ class OrderController:
     
     @staticmethod
     @api_view(['POST'])
+    @jwt_required
     def create_order(request):
         controller = OrderController()
         return controller._create_logic(request.data)

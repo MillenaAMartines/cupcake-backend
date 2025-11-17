@@ -4,9 +4,26 @@ from decimal import Decimal
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.test import APIRequestFactory
+from django.contrib.auth import get_user_model
 from orders.controller import OrderController
 from orders.models import Order, OrderItem
 from products.models import Product
+from users.serializers import generate_token
+
+
+User = get_user_model()
+
+
+@pytest.fixture
+def auth_header():
+    user = User.objects.create_user(
+        nome='Cliente',
+        sobrenome='Teste',
+        email='cliente@example.com',
+        password='senha123'
+    )
+    token = generate_token(user)
+    return {'HTTP_AUTHORIZATION': f'Bearer {token}'}
 
 
 @pytest.mark.django_db
@@ -194,7 +211,7 @@ class TestOrderController:
         assert controller.view is not None
         assert isinstance(controller.view, type(OrderController().view))
     
-    def test_create_order_static_method(self):
+    def test_create_order_static_method(self, auth_header):
         product = Product.objects.create(
             nome='Cupcake de Chocolate',
             preco=Decimal('5.50'),
@@ -202,14 +219,19 @@ class TestOrderController:
         )
         
         factory = APIRequestFactory()
-        request = factory.post('/orders', {
-            'items': [
-                {
-                    'productId': product.id,
-                    'quantity': 1
-                }
-            ]
-        }, format='json')
+        request = factory.post(
+            '/orders',
+            {
+                'items': [
+                    {
+                        'productId': product.id,
+                        'quantity': 1
+                    }
+                ]
+            },
+            format='json',
+            **auth_header
+        )
         
         response = OrderController.create_order(request)
         
@@ -217,6 +239,29 @@ class TestOrderController:
         assert response.status_code == status.HTTP_201_CREATED
         assert Order.objects.count() == 1
         assert OrderItem.objects.count() == 1
+
+    def test_create_order_without_token_returns_401(self):
+        factory = APIRequestFactory()
+        request = factory.post('/orders', {'items': []}, format='json')
+
+        response = OrderController.create_order(request)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.data['message'] == 'Token não fornecido'
+
+    def test_create_order_with_invalid_token_returns_401(self):
+        factory = APIRequestFactory()
+        request = factory.post(
+            '/orders',
+            {'items': []},
+            format='json',
+            HTTP_AUTHORIZATION='Bearer token-invalido'
+        )
+
+        response = OrderController.create_order(request)
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.data['message'] in ['Token inválido', 'Token expirado']
     
     def test_create_logic_saves_order_items_correctly(self):
         product1 = Product.objects.create(
